@@ -1,398 +1,340 @@
 /**
  * NUMBERS.JS
- * Custom number system for Point Ascension
- * Handles extremely large numbers with scientific notation and layered exponents
+ * Fixed Decimal Number System
+ *
+ * Supports:
+ * - Scientific notation
+ * - Numbers beyond 1e308 using layers
+ * - Safe normalization
+ * - Proper arithmetic
  */
 
 class DecimalNumber {
-    /**
-     * Custom number class supporting very large values
-     * Format: mantissa * 10^(exponent)
-     * For even larger values: uses layered exponents
-     */
     constructor(mantissa = 0, exponent = 0, layer = 0) {
-        this.mantissa = mantissa;
-        this.exponent = exponent;
-        this.layer = layer; // Number of times we're in a power tower
+        this.mantissa = Number(mantissa);
+        this.exponent = Number(exponent);
+        this.layer = Number(layer);
+
         this.normalize();
     }
 
-    /**
-     * Normalize the number to ensure mantissa is between 1 and 10
-     */
     normalize() {
+        // invalid values
+        if (
+            !isFinite(this.mantissa) ||
+            isNaN(this.mantissa) ||
+            !isFinite(this.exponent) ||
+            isNaN(this.exponent)
+        ) {
+            this.mantissa = 0;
+            this.exponent = 0;
+            this.layer = 0;
+            return;
+        }
+
+        // zero
         if (this.mantissa === 0) {
             this.exponent = 0;
             this.layer = 0;
             return;
         }
 
-        while (this.mantissa >= 10 && this.layer === 0) {
-            this.exponent++;
-            this.mantissa /= 10;
+        // keep mantissa in [1,10)
+        if (this.layer === 0) {
+            const shift = Math.floor(Math.log10(Math.abs(this.mantissa)));
+
+            if (isFinite(shift)) {
+                this.mantissa /= Math.pow(10, shift);
+                this.exponent += shift;
+            }
         }
 
-        while (this.mantissa < 1 && this.layer === 0) {
-            this.exponent--;
-            this.mantissa *= 10;
-        }
-
-        // Move to next layer if exponent becomes too large
-        if (this.exponent > 1e10) {
+        // move to next layer after JS number limits
+        while (this.exponent >= 308) {
             this.layer++;
             this.exponent = Math.log10(this.exponent);
-            this.mantissa = 10 ** (this.mantissa - 1);
+            this.mantissa = 1;
         }
+
+        return this;
     }
 
-    /**
-     * Add another DecimalNumber to this one
-     */
-    add(other) {
-        if (!(other instanceof DecimalNumber)) {
-            other = new DecimalNumber(other);
-        }
-
-        // If one is much larger, return the larger
-        if (this.layer > other.layer) return new DecimalNumber(this.mantissa, this.exponent, this.layer);
-        if (other.layer > this.layer) return new DecimalNumber(other.mantissa, other.exponent, other.layer);
-
-        if (this.layer > 0) {
-            // For very large numbers, addition doesn't change much
-            return new DecimalNumber(this.mantissa, this.exponent, this.layer);
-        }
-
-        // Normal addition
-        if (this.exponent === other.exponent) {
-            let result = new DecimalNumber(this.mantissa + other.mantissa, this.exponent);
-            result.normalize();
-            return result;
-        }
-
-        if (this.exponent > other.exponent) {
-            return new DecimalNumber(this.mantissa, this.exponent, this.layer);
-        }
-
-        return new DecimalNumber(other.mantissa, other.exponent, other.layer);
+    clone() {
+        return new DecimalNumber(
+            this.mantissa,
+            this.exponent,
+            this.layer
+        );
     }
 
-    /**
-     * Subtract another DecimalNumber from this one
-     */
-    subtract(other) {
-        if (!(other instanceof DecimalNumber)) {
-            other = new DecimalNumber(other);
-        }
-
-        if (this.lessThan(other)) {
-            return new DecimalNumber(0);
-        }
-
-        if (this.layer > other.layer) return new DecimalNumber(this.mantissa, this.exponent, this.layer);
-
-        if (this.layer > 0) {
-            return new DecimalNumber(this.mantissa, this.exponent, this.layer);
-        }
-
-        // Normal subtraction
-        if (this.exponent === other.exponent) {
-            let result = new DecimalNumber(this.mantissa - other.mantissa, this.exponent);
-            result.normalize();
-            return result;
-        }
-
-        if (this.exponent > other.exponent) {
-            return new DecimalNumber(this.mantissa, this.exponent);
-        }
-
-        return new DecimalNumber(0);
-    }
-
-    /**
-     * Multiply by another DecimalNumber
-     */
-    multiply(other) {
-        if (!(other instanceof DecimalNumber)) {
-            other = new DecimalNumber(other);
-        }
-
-        if (other.isZero()) return new DecimalNumber(0);
-        if (this.isZero()) return new DecimalNumber(0);
-
-        let newLayer = Math.max(this.layer, other.layer);
-        let newMantissa = this.mantissa * other.mantissa;
-        let newExponent = this.exponent + other.exponent;
-
-        let result = new DecimalNumber(newMantissa, newExponent, newLayer);
-        result.normalize();
-        return result;
-    }
-
-    /**
-     * Divide by another DecimalNumber
-     */
-    divide(other) {
-        if (!(other instanceof DecimalNumber)) {
-            other = new DecimalNumber(other);
-        }
-
-        if (other.isZero()) return new DecimalNumber(0);
-        if (this.isZero()) return new DecimalNumber(0);
-
-        let newMantissa = this.mantissa / other.mantissa;
-        let newExponent = this.exponent - other.exponent;
-
-        if (newMantissa < 1) {
-            newMantissa *= 10;
-            newExponent--;
-        }
-
-        let result = new DecimalNumber(newMantissa, newExponent, Math.max(0, this.layer - other.layer));
-        result.normalize();
-        return result;
-    }
-
-    /**
-     * Raise to a power
-     */
-    power(exponent) {
-        if (this.isZero()) return new DecimalNumber(0);
-        if (exponent === 0) return new DecimalNumber(1);
-        if (exponent === 1) return new DecimalNumber(this.mantissa, this.exponent, this.layer);
-
-        if (this.layer === 0) {
-            let logValue = Math.log10(this.mantissa) + this.exponent;
-            let newExponent = logValue * exponent;
-            let newMantissa = 10 ** (newExponent % 1);
-            let newExp = Math.floor(newExponent);
-
-            return new DecimalNumber(newMantissa, newExp, 0);
-        }
-
-        // For layered numbers, just increase layer
-        return new DecimalNumber(this.mantissa, this.exponent * exponent, this.layer);
-    }
-
-    /**
-     * Calculate floor (integer part)
-     */
-    floor() {
-        if (this.layer > 0) return new DecimalNumber(this.mantissa, this.exponent, this.layer);
-        
-        if (this.exponent < 0) return new DecimalNumber(0);
-
-        if (this.exponent === 0) {
-            return new DecimalNumber(Math.floor(this.mantissa), 0);
-        }
-
-        return new DecimalNumber(this.mantissa, this.exponent, this.layer);
-    }
-
-    /**
-     * Check if zero
-     */
     isZero() {
         return this.mantissa === 0;
     }
 
-    /**
-     * Check if less than
-     */
+    equals(other) {
+        other = DecimalNumber.from(other);
+
+        return (
+            this.layer === other.layer &&
+            this.exponent === other.exponent &&
+            this.mantissa === other.mantissa
+        );
+    }
+
     lessThan(other) {
-        if (!(other instanceof DecimalNumber)) {
-            other = new DecimalNumber(other);
-        }
+        other = DecimalNumber.from(other);
 
-        if (this.layer !== other.layer) {
+        if (this.layer !== other.layer)
             return this.layer < other.layer;
-        }
 
-        if (this.exponent !== other.exponent) {
+        if (this.exponent !== other.exponent)
             return this.exponent < other.exponent;
-        }
 
         return this.mantissa < other.mantissa;
     }
 
-    /**
-     * Check if less than or equal
-     */
     lessThanOrEqual(other) {
-        if (!(other instanceof DecimalNumber)) {
-            other = new DecimalNumber(other);
-        }
         return this.lessThan(other) || this.equals(other);
     }
 
-    /**
-     * Check if greater than
-     */
     greaterThan(other) {
-        if (!(other instanceof DecimalNumber)) {
-            other = new DecimalNumber(other);
-        }
         return !this.lessThanOrEqual(other);
     }
 
-    /**
-     * Check if greater than or equal
-     */
     greaterThanOrEqual(other) {
-        if (!(other instanceof DecimalNumber)) {
-            other = new DecimalNumber(other);
+        return !this.lessThan(other);
+    }
+
+    add(other) {
+        other = DecimalNumber.from(other);
+
+        // larger layer wins
+        if (this.layer > other.layer) return this.clone();
+        if (other.layer > this.layer) return other.clone();
+
+        // layered numbers ignore tiny additions
+        if (this.layer > 0) {
+            return this.greaterThan(other)
+                ? this.clone()
+                : other.clone();
         }
-        return this.greaterThan(other) || this.equals(other);
-    }
 
-    /**
-     * Check equality
-     */
-    equals(other) {
-        if (!(other instanceof DecimalNumber)) {
-            other = new DecimalNumber(other);
+        const diff = Math.abs(
+            this.exponent - other.exponent
+        );
+
+        // if difference is huge, smaller number doesn't matter
+        if (diff > 15) {
+            return this.exponent > other.exponent
+                ? this.clone()
+                : other.clone();
         }
 
-        return this.mantissa === other.mantissa &&
-               this.exponent === other.exponent &&
-               this.layer === other.layer;
+        const a =
+            this.mantissa *
+            Math.pow(10, this.exponent);
+
+        const b =
+            other.mantissa *
+            Math.pow(10, other.exponent);
+
+        return DecimalNumber.from(a + b);
     }
 
-    /**
-     * Get the number as a regular JavaScript number (will lose precision for very large values)
-     */
-    toNumber() {
-        if (this.layer > 0) return Infinity;
-        return this.mantissa * Math.pow(10, this.exponent);
+    subtract(other) {
+        other = DecimalNumber.from(other);
+
+        if (this.lessThan(other))
+            return new DecimalNumber(0);
+
+        if (this.layer > 0)
+            return this.clone();
+
+        const a =
+            this.mantissa *
+            Math.pow(10, this.exponent);
+
+        const b =
+            other.mantissa *
+            Math.pow(10, other.exponent);
+
+        return DecimalNumber.from(a - b);
     }
 
-    /**
-     * Format for display
-     */
-    toString(useScientific = true) {
-        if (this.mantissa === 0) return "0";
+    multiply(other) {
+        other = DecimalNumber.from(other);
+
+        if (this.isZero() || other.isZero())
+            return new DecimalNumber(0);
+
+        return new DecimalNumber(
+            this.mantissa * other.mantissa,
+            this.exponent + other.exponent,
+            Math.max(this.layer, other.layer)
+        );
+    }
+
+    divide(other) {
+        other = DecimalNumber.from(other);
+
+        if (other.isZero())
+            return new DecimalNumber(0);
+
+        if (this.isZero())
+            return new DecimalNumber(0);
+
+        return new DecimalNumber(
+            this.mantissa / other.mantissa,
+            this.exponent - other.exponent,
+            Math.max(0, this.layer - other.layer)
+        );
+    }
+
+    power(power) {
+        if (this.isZero())
+            return new DecimalNumber(0);
+
+        if (power === 0)
+            return new DecimalNumber(1);
 
         if (this.layer > 0) {
-            // For extremely large numbers
-            if (this.layer === 1) {
-                return `e${this.mantissa.toFixed(2)}e${this.exponent.toFixed(0)}`;
-            }
-            return `(${this.layer})e${this.mantissa.toFixed(2)}e${this.exponent.toFixed(0)}`;
+            return new DecimalNumber(
+                this.mantissa,
+                this.exponent * power,
+                this.layer
+            );
         }
 
-        // For normal numbers
-        const absExp = Math.abs(this.exponent);
-        
-        if (!useScientific || absExp < 6) {
-            // Use regular notation
-            const value = this.toNumber();
-            if (Math.abs(value) < 1e6) {
-                if (Number.isInteger(value)) {
-                    return value.toString();
-                }
-                return value.toFixed(Math.max(0, 2 - this.exponent));
-            }
-        }
+        const log =
+            Math.log10(this.mantissa) +
+            this.exponent;
 
-        // Use scientific notation
-        return `${this.mantissa.toFixed(2)}e${this.exponent}`;
+        const result = log * power;
+
+        const whole = Math.floor(result);
+        const frac = result - whole;
+
+        return new DecimalNumber(
+            Math.pow(10, frac),
+            whole,
+            0
+        );
     }
 
-    /**
-     * Get formatted compact notation
-     */
+    floor() {
+        if (this.layer > 0)
+            return this.clone();
+
+        return DecimalNumber.from(
+            Math.floor(this.toNumber())
+        );
+    }
+
+    toNumber() {
+        if (this.layer > 0)
+            return Infinity;
+
+        return (
+            this.mantissa *
+            Math.pow(10, this.exponent)
+        );
+    }
+
+    toString() {
+        if (this.isZero())
+            return "0";
+
+        if (this.layer > 0) {
+            return "e".repeat(this.layer + 1) +
+                this.exponent.toFixed(0);
+        }
+
+        if (
+            this.exponent >= -3 &&
+            this.exponent <= 6
+        ) {
+            return this.toNumber().toLocaleString();
+        }
+
+        return (
+            this.mantissa.toFixed(2) +
+            "e" +
+            this.exponent
+        );
+    }
+
     toCompact() {
-        if (this.mantissa === 0) return "0";
+        const suffixes = [
+            "",
+            "K",
+            "M",
+            "B",
+            "T",
+            "Qa",
+            "Qi",
+            "Sx",
+            "Sp",
+            "Oc",
+            "No",
+            "Dc"
+        ];
 
-        const suffixes = ['', 'K', 'M', 'B', 'T', 'Qd', 'Qt', 'Sx', 'Sp', 'Oc', 'No', 'Dc'];
-        
-        if (this.layer === 0 && this.exponent < 3 * suffixes.length) {
-            const suffixIndex = Math.floor(this.exponent / 3);
-            if (suffixIndex < suffixes.length) {
-                const shifted = this.mantissa * Math.pow(10, this.exponent % 3);
-                return `${shifted.toFixed(2)}${suffixes[suffixIndex]}`;
-            }
+        if (
+            this.layer === 0 &&
+            this.exponent < suffixes.length * 3
+        ) {
+            const idx =
+                Math.floor(this.exponent / 3);
+
+            const value =
+                this.mantissa *
+                Math.pow(
+                    10,
+                    this.exponent % 3
+                );
+
+            return (
+                value.toFixed(2) +
+                suffixes[idx]
+            );
         }
 
-        return this.toString(true);
+        return this.toString();
     }
 
-    /**
-     * Clone this number
-     */
-    clone() {
-        return new DecimalNumber(this.mantissa, this.exponent, this.layer);
-    }
-
-    /**
-     * Create from a regular number
-     */
     static from(value) {
-        if (value instanceof DecimalNumber) return value.clone();
-        if (typeof value === 'number') {
-            if (value === 0) return new DecimalNumber(0);
-            if (value < 0) value = Math.abs(value);
-            
-            const exponent = Math.floor(Math.log10(value));
-            const mantissa = value / Math.pow(10, exponent);
-            return new DecimalNumber(mantissa, exponent, 0);
-        }
-        return new DecimalNumber(0);
-    }
+        if (value instanceof DecimalNumber)
+            return value.clone();
 
-    /**
-     * Create from a string
-     */
-    static parse(str) {
-        if (str === '0') return new DecimalNumber(0);
-        
-        // Try to parse scientific notation
-        const match = str.match(/^([\d.]+)e([\d.-]+)$/);
-        if (match) {
-            return new DecimalNumber(parseFloat(match[1]), parseInt(match[2]), 0);
-        }
+        value = Number(value);
 
-        // Try to parse regular number
-        const num = parseFloat(str);
-        if (!isNaN(num)) {
-            return DecimalNumber.from(num);
-        }
+        if (!isFinite(value))
+            return new DecimalNumber(
+                1,
+                308,
+                1
+            );
 
-        return new DecimalNumber(0);
-    }
+        if (value === 0)
+            return new DecimalNumber(0);
 
-    /**
-     * Get maximum of two numbers
-     */
-    static max(a, b) {
-        if (!(a instanceof DecimalNumber)) a = DecimalNumber.from(a);
-        if (!(b instanceof DecimalNumber)) b = DecimalNumber.from(b);
-        
-        return a.greaterThan(b) ? a : b;
-    }
+        const exponent =
+            Math.floor(Math.log10(
+                Math.abs(value)
+            ));
 
-    /**
-     * Get minimum of two numbers
-     */
-    static min(a, b) {
-        if (!(a instanceof DecimalNumber)) a = DecimalNumber.from(a);
-        if (!(b instanceof DecimalNumber)) b = DecimalNumber.from(b);
-        
-        return a.lessThan(b) ? a : b;
-    }
+        const mantissa =
+            value /
+            Math.pow(10, exponent);
 
-    /**
-     * Sum an array of numbers
-     */
-    static sum(...numbers) {
-        let result = new DecimalNumber(0);
-        for (let num of numbers) {
-            result = result.add(num);
-        }
-        return result;
+        return new DecimalNumber(
+            mantissa,
+            exponent,
+            0
+        );
     }
 }
 
-// Export for use in other modules
-if (typeof module !== 'undefined' && module.exports) {
+if (typeof module !== "undefined") {
     module.exports = DecimalNumber;
 }
