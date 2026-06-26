@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Point Ascension</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <!-- Sidebar Navigation -->
+        <sidebar class="sidebar">
+            <div class="sidebar-header">
+                <h1>Point Ascension</h1>
+                <div class="version">v1.0</div>
+            </div>
+            <nav class="nav-menu">
+                <button class="nav-btn active" data-tab="main">Main</button>
+                <button class="nav-btn" data-tab="generators">Generators</button>
+                <button class="nav-btn" data-tab="upgrades">Upgrades</button>
+                <button class="nav-btn" data-tab="automation">Automation</button>
+                <button class="nav-btn" data-tab="prestige">Prestige</button>
+                <button class="nav-btn" data-tab="achievements">Achievements</button>
+                <button class="nav-btn" data-tab="statistics">Statistics</button>
+                <button class="nav-btn" data-tab="settings">Settings</button>
+            </nav>
+        </sidebar>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <!-- Tab: Main -->
+            <div class="tab-content active" id="tab-main">
+                <div class="main-grid">
+                    <div class="resources-panel">
+                        <h2>Resources</h2>
+                        <div class="resource-display">
+                            <div class="resource-item">
+                                <span class="resource-label">Points</span>
+                                <span class="resource-value" id="points-display">0</span>
+                            </div>
+                            <div class="resource-item">
+                                <span class="resource-label">Points/sec</span>
+                                <span class="resource-value" id="pps-display">0</span>
+                            </div>
+                            <div class="resource-item">
+                                <span class="resource-label">Prestige Currency</span>
+                                <span class="resource-value" id="prestige-currency-display">0</span>
+                            </div>
+                            <div class="resource-item">
+                                <span class="resource-label">Multiplier</span>
+                                <span class="resource-value" id="multiplier-display">1x</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="actions-panel">
+                        <h2>Main Actions</h2>
+                        <button class="main-button" id="click-button">Click for Points!</button>
+                        <div class="button-info">+<span id="click-amount">1</span> Point per click</div>
+                        <button class="prestige-button" id="prestige-button">Prestige</button>
+                        <div class="button-info prestige-info" id="prestige-info">Reset progress to gain Prestige Currency</div>
+                    </div>
+
+                    <div class="generators-quick-panel">
+                        <h2>Quick Generators</h2>
+                        <div class="generator-quick-list" id="generator-quick-list"></div>
+                    </div>
+
+                    <div class="current-layer-panel">
+                        <h2>Current Layer</h2>
+                        <div class="layer-info">
+                            <div class="layer-detail">
+                                <span class="label">Layer:</span>
+                                <span class="value" id="current-layer">1</span>
+                            </div>
+                            <div class="layer-detail">
+                                <span class="label">Layer Name:</span>
+                                <span class="value" id="current-layer-name">Starting Point</span>
+                            </div>
+                            <div class="layer-detail">
+                                <span class="label">Progress:</span>
+                                <span class="value" id="layer-progress">0%</span>
+                            </div>
+                            <div class="layer-description" id="layer-description"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab: Generators -->
+            <div class="tab-content" id="tab-generators">
+                <h2>Generators</h2>
+                <div class="generators-grid" id="generators-grid"></div>
+            </div>
+
+            <!-- Tab: Upgrades -->
+            <div class="tab-content" id="tab-upgrades">
+                <h2>Upgrades</h2>
+                <div class="upgrades-filter">
+                    <button class="filter-btn active" data-filter="all">All</button>
+                    <button class="filter-btn" data-filter="generators">Generators</button>
+                    <button class="filter-btn" data-filter="multipliers">Multipliers</button>
+                    <button class="filter-btn" data-filter="automation">Automation</button>
+                    <button class="filter-btn" data-filter="unlocked">Unlocked</button>
+                </div>
+                <div class="upgrades-grid" id="upgrades-grid"></div>
+            </div>
+
+            <!-- Tab: Automation -->
+            <div class="tab-content" id="tab-automation">
+                <h2>Automation</h2>
+                <div class="automation-grid" id="automation-grid"></div>
+            </div>
+
+            <!-- Tab: Prestige -->
+            <div class="tab-content" id="tab-prestige">
+                <h2>Prestige Layers</h2>
+                <div class="prestige-info-section">
+                    <div class="prestige-summary">
+                        <div class="summary-item">
+                            <span>Current Layer:</span>
+                            <span id="prestige-layer-display">1</span>
+                        </div>
+                        <div class="summary-item">
+                            <span>Total Earned:</span>
+                            <span id="prestige-total-display">0</span>
+                        </div>
+                        <div class="summary-item">
+                            <span>Available to Gain:</span>
+                            <span id="prestige-gain-display">0</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="layers-grid" id="layers-grid"></div>
+            </div>
+
+            <!-- Tab: Achievements -->
+            <div class="tab-content" id="tab-achievements">
+                <h2>Achievements</h2>
+                <div class="achievements-stats">
+                    <div class="stat">
+                        <span class="stat-label">Unlocked:</span>
+                        <span class="stat-value" id="achievement-count">0</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">Completion:</span>
+                        <span class="stat-value" id="achievement-completion">0%</span>
+                    </div>
+                </div>
+                <div class="achievements-grid" id="achievements-grid"></div>
+            </div>
+
+            <!-- Tab: Statistics -->
+            <div class="tab-content" id="tab-statistics">
+                <h2>Statistics</h2>
+                <div class="stats-container">
+                    <div class="stats-section">
+                        <h3>General</h3>
+                        <div class="stats-list" id="general-stats"></div>
+                    </div>
+                    <div class="stats-section">
+                        <h3>Progress</h3>
+                        <div class="stats-list" id="progress-stats"></div>
+                    </div>
+                    <div class="stats-section">
+                        <h3>Performance</h3>
+                        <div class="stats-list" id="performance-stats"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab: Settings -->
+            <div class="tab-content" id="tab-settings">
+                <h2>Settings</h2>
+                <div class="settings-panel">
+                    <div class="setting-group">
+                        <h3>Display</h3>
+                        <label class="setting-item">
+                            <input type="checkbox" id="setting-notation" checked>
+                            <span>Use Scientific Notation</span>
+                        </label>
+                        <label class="setting-item">
+                            <input type="checkbox" id="setting-animations" checked>
+                            <span>Enable Animations</span>
+                        </label>
+                        <label class="setting-item">
+                            <input type="checkbox" id="setting-sounds" unchecked>
+                            <span>Enable Sounds</span>
+                        </label>
+                    </div>
+
+                    <div class="setting-group">
+                        <h3>Gameplay</h3>
+                        <label class="setting-item">
+                            <input type="checkbox" id="setting-offline" checked>
+                            <span>Enable Offline Progression</span>
+                        </label>
+                        <label class="setting-item">
+                            <input type="checkbox" id="setting-notifications" checked>
+                            <span>Enable Notifications</span>
+                        </label>
+                        <label class="setting-item">
+                            <input type="checkbox" id="setting-autosave" checked>
+                            <span>Auto-save (30 seconds)</span>
+                        </label>
+                    </div>
+
+                    <div class="setting-group">
+                        <h3>Save/Load</h3>
+                        <button class="setting-button" id="export-button">Export Save</button>
+                        <button class="setting-button" id="import-button">Import Save</button>
+                        <input type="file" id="import-file" style="display: none;" accept=".json">
+                        <button class="setting-button danger" id="reset-button">Reset Game</button>
+                    </div>
+
+                    <div class="setting-group">
+                        <h3>Information</h3>
+                        <div class="info-text">
+                            <p><strong>Point Ascension</strong> is an incremental game featuring 150 prestige layers.</p>
+                            <p>Progress through layers, unlock new mechanics, and work towards the ultimate prestige challenge.</p>
+                            <p>Each layer introduces unique mechanics and progression systems.</p>
+                            <p id="game-info-stats"></p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Hidden import input -->
+    <input type="file" id="hidden-import-file" style="display: none;" accept=".json">
+
+    <script src="numbers.js"></script>
+    <script src="currencies.js"></script>
+    <script src="layers.js"></script>
+    <script src="upgrades.js"></script>
+    <script src="automation.js"></script>
+    <script src="achievements.js"></script>
+    <script src="save.js"></script>
+    <script src="main.js"></script>
+</body>
+</html>
