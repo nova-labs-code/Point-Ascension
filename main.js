@@ -38,78 +38,223 @@ let game = {
  * Initialize the game
  */
 function initializeGame() {
-    // Create managers
-    game.currencies = new CurrencyManager();
-    game.layers = new LayerManager();
-    game.upgrades = new UpgradeManager();
-    game.automation = new AutomationManager();
-    game.achievements = new AchievementManager();
-    game.saves = new SaveManager();
+    try {
+        // Create managers in order
+        game.currencies = new CurrencyManager();
+        game.layers = new LayerManager();
+        game.upgrades = new UpgradeManager();
+        game.automation = new AutomationManager();
+        game.achievements = new AchievementManager();
+        game.saves = new SaveManager();
 
-    // Load save or start new game
-    const hasSave = GameStateManager.initializeFromSave(game.saves, game);
+        // Load save or start new game
+        const hasSave = GameStateManager.initializeFromSave(game.saves, game);
+// Initial build
+updateUI(true);
+        // Unlock initial automation
+        if (game.automation.tasks['auto_click']) {
+            game.automation.tasks['auto_click'].unlocked = true;
+        }
+        if (game.automation.tasks['offline_power']) {
+            game.automation.tasks['offline_power'].unlocked = true;
+        }
 
-    // Unlock initial automation
-    game.automation.tasks['auto_click'].unlocked = true;
-    game.automation.tasks['offline_power'].unlocked = true;
+        // Load settings from localStorage if they exist
+        const savedSettings = localStorage.getItem('pointAscensionSettings');
+        if (savedSettings) {
+            try {
+                game.settings = { ...game.settings, ...JSON.parse(savedSettings) };
+            } catch (e) {
+                console.warn('Failed to load settings:', e);
+            }
+        }
 
-    // Setup event listeners
-    setupEventListeners();
-
-    // Setup auto-save
-    setupAutoSave(game, game.saves);
-
-    // Load settings from localStorage if they exist
-    const savedSettings = localStorage.getItem('pointAscensionSettings');
-    if (savedSettings) {
-        game.settings = { ...game.settings, ...JSON.parse(savedSettings) };
+        // Apply settings to UI
         applySettings();
+
+        // Setup event listeners
+        setupEventListeners();
+
+        // Setup auto-save
+        setupAutoSave(game, game.saves);
+
+        // Initial UI update BEFORE starting loop
+        updateUI();
+
+        // Start game loop
+        game.lastFrameTime = performance.now();
+        requestAnimationFrame(gameLoop);
+
+        console.log('✅ Game initialized successfully', { hasSave });
+    } catch (e) {
+        console.error('❌ Failed to initialize game:', e);
+        alert('Error initializing game: ' + e.message);
     }
-
-    // Start game loop
-    game.lastFrameTime = performance.now();
-    requestAnimationFrame(gameLoop);
-
-    // Initial UI update
-    updateUI();
-
-    console.log('Game initialized', { hasSave });
 }
 
 /**
  * Main game loop
  */
-function gameLoop(currentTime) {
-    // Calculate delta time
-    game.deltaTime = Math.min((currentTime - game.lastFrameTime) / 1000, 0.1);
-    game.lastFrameTime = currentTime;
 
-    // Update game state
-    update(game.deltaTime);
+function updateGeneratorButtons() {
+    const generators = game.upgrades.getAvailableGenerators();
 
-    // Update UI
-    updateUI();
+    document.querySelectorAll('.generator-card').forEach((card, index) => {
+        const generator = generators[index];
+        if (!generator) return;
 
-    // Continue loop
-    requestAnimationFrame(gameLoop);
+        const button = card.querySelector('.generator-button');
+        if (!button) return;
+
+        const cost = generator.getCost();
+        const canAfford = game.currencies.canAfford(cost);
+
+        // Actual clickability
+        button.disabled = !canAfford;
+
+        // Visual state
+        button.classList.toggle('disabled', !canAfford);
+
+        // Update displayed cost
+        const costLabel = card.querySelector('.generator-cost');
+        if (costLabel) {
+            costLabel.textContent = formatNumber(cost);
+        }
+    });
 }
 
-/**
+function updateUpgradeButtons() {
+    const upgrades = game.upgrades.getAvailableUpgrades();
+
+    document.querySelectorAll('.upgrade-card').forEach((card, index) => {
+        const upgrade = upgrades[index];
+        if (!upgrade || upgrade.purchased) return;
+
+        const button = card.querySelector('.upgrade-button');
+        if (!button) return;
+
+        const canAfford = game.currencies.canAfford(upgrade.cost);
+
+        // Actual clickability
+        button.disabled = !canAfford;
+
+        // Visual state
+        button.classList.toggle('disabled', !canAfford);
+    });
+}
+
+function updateAutomationButtons() {
+    const tasks = game.automation.getAvailableTasks();
+
+    document.querySelectorAll('.automation-card').forEach((card, index) => {
+        const task = tasks[index];
+        if (!task) return;
+
+        const button = card.querySelector('.automation-button');
+        if (!button) return;
+
+        const canAfford =
+            task.level < task.maxLevel &&
+            game.currencies.canAfford(task.getUpgradeCost());
+
+        // Actual clickability
+        button.disabled = !canAfford;
+
+        // Visual state
+        button.classList.toggle('disabled', !canAfford);
+    });
+}
+
+function updateLayerButtons() {
+    const cards = document.querySelectorAll('.layer-card');
+    let visibleIndex = 0;
+
+    for (let i = 1; i <= 150; i++) {
+        const layer = game.layers.layers[i];
+        if (!layer.unlocked) continue;
+
+        const card = cards[visibleIndex++];
+        if (!card) continue;
+
+        const button = card.querySelector('.layer-button');
+        if (!button) continue;
+
+        const requirement =
+            game.layers.getAscensionRequirement(layer.id);
+
+        const canAscend =
+            game.layers.currentLayer >= layer.id - 1 &&
+            game.currencies.points.greaterThanOrEqual(requirement);
+
+        button.disabled =
+            !canAscend ||
+            layer.id === game.layers.currentLayer;
+
+        button.classList.toggle(
+            'disabled',
+            button.disabled
+        );
+    }
+}
+// Put near your game object
+let needsUIRebuild = true;
+let uiRefreshTimer = 0;
+
+function gameLoop(currentTime) {
+    game.deltaTime = Math.min(
+        (currentTime - game.lastFrameTime) / 1000,
+        0.1
+    );
+
+    game.lastFrameTime = currentTime;
+
+    update(game.deltaTime);
+
+    // Live values
+    updateResourceDisplay();
+    updateLayerInfo();
+    updatePrestigeDisplay();
+
+    // Live button states
+    updateGeneratorButtons();
+    updateUpgradeButtons();
+    updateAutomationButtons();
+    updateLayerButtons();
+
+    // Rebuild only when unlocks/purchases happen
+    if (needsUIRebuild) {
+        updateGeneratorsList();
+        updateUpgradesList();
+        updateAutomationList();
+        updateAchievementsDisplay();
+        updateStatistics();
+        updateLayerCards();
+
+        needsUIRebuild = false;
+    }
+
+    requestAnimationFrame(gameLoop);
+}/**
  * Update game state
  */
 function update(deltaTime) {
-    // Add points per second
-    const pointsThisFrame = game.currencies.pointsPerSecond.multiply(deltaTime);
+    // Calculate points per second
+    game.currencies.calculatePointsPerSecond(
+        game.upgrades.getAvailableGenerators()
+    );
+
+    // Add points
+    const pointsThisFrame =
+        game.currencies.pointsPerSecond.multiply(deltaTime);
+
     game.currencies.addPoints(pointsThisFrame);
 
     // Track total earned
-    game.totalPointsEarned = game.totalPointsEarned.add(pointsThisFrame);
+    game.totalPointsEarned =
+        game.totalPointsEarned.add(pointsThisFrame);
 
     // Update playtime
     game.playtime += deltaTime;
-
-    // Calculate points per second from generators
-    game.currencies.calculatePointsPerSecond(game.upgrades.getAvailableGenerators());
 
     // Execute automation
     game.automation.executeAutomation(deltaTime, game);
@@ -117,56 +262,85 @@ function update(deltaTime) {
     // Check achievements
     game.achievements.checkAll(game);
 
-    // Unlock new content based on progress
-    unlockContent();
-}
+    // See if anything unlocked
+    const unlockedSomething = unlockContent();
 
-/**
+    if (unlockedSomething) {
+        needsUIRebuild = true;
+    }
+
+
+}/**
  * Unlock content based on progression
  */
 function unlockContent() {
     const points = game.currencies.points.toNumber();
-    const upgrades = game.upgrades.upgrades;
+    let changed = false;
 
-    // Unlock generators based on progression
-    if (points >= 100) {
+    // Unlock generators
+    if (points >= 100 &&
+        !game.upgrades.generators['mill'].unlocked) {
         game.upgrades.generators['mill'].unlocked = true;
+        changed = true;
     }
-    if (points >= 1000) {
+
+    if (points >= 1000 &&
+        !game.upgrades.generators['factory'].unlocked) {
         game.upgrades.generators['factory'].unlocked = true;
+        changed = true;
     }
-    if (points >= 10000) {
+
+    if (points >= 10000 &&
+        !game.upgrades.generators['reactor'].unlocked) {
         game.upgrades.generators['reactor'].unlocked = true;
+        changed = true;
     }
-    if (points >= 100000) {
+
+    if (points >= 100000 &&
+        !game.upgrades.generators['accelerator'].unlocked) {
         game.upgrades.generators['accelerator'].unlocked = true;
+        changed = true;
     }
-    if (game.layers.currentLayer >= 2) {
+
+    if (game.layers.currentLayer >= 2 &&
+        !game.upgrades.generators['matrix'].unlocked) {
         game.upgrades.generators['matrix'].unlocked = true;
+        changed = true;
     }
+
     if (game.layers.currentLayer >= 3) {
-        game.upgrades.generators['singularity'].unlocked = true;
-        game.upgrades.generators['dimension'].unlocked = true;
+        if (!game.upgrades.generators['singularity'].unlocked) {
+            game.upgrades.generators['singularity'].unlocked = true;
+            changed = true;
+        }
+
+        if (!game.upgrades.generators['dimension'].unlocked) {
+            game.upgrades.generators['dimension'].unlocked = true;
+            changed = true;
+        }
     }
 
-    // Unlock upgrades
-    if (game.upgrades.getAvailableGenerators().length > 2) {
-        // Unlock more advanced features
-    }
-
-    // Unlock automation tasks
-    if (points >= 1e6) {
+    // Unlock automation
+    if (points >= 1e6 &&
+        !game.automation.tasks['accelerate_mills'].unlocked) {
         game.automation.tasks['accelerate_mills'].unlocked = true;
+        changed = true;
     }
-    if (game.layers.currentLayer >= 5) {
-        game.automation.tasks['auto_prestige'].unlocked = true;
-    }
-    if (game.layers.currentLayer >= 3) {
-        game.automation.tasks['auto_upgrade'].unlocked = true;
-    }
-}
 
-/**
+    if (game.layers.currentLayer >= 5 &&
+        !game.automation.tasks['auto_prestige'].unlocked) {
+        game.automation.tasks['auto_prestige'].unlocked = true;
+        changed = true;
+    }
+
+    if (game.layers.currentLayer >= 3 &&
+        !game.automation.tasks['auto_upgrade'].unlocked) {
+        game.automation.tasks['auto_upgrade'].unlocked = true;
+        changed = true;
+    }
+
+    return changed;
+}/**
  * Format number for display
  */
 function formatNumber(num) {
@@ -175,11 +349,12 @@ function formatNumber(num) {
     }
 
     if (game.settings.useScientificNotation) {
-        return num.toString(true);
+        return num.toString();
     }
 
     const value = num.toNumber();
     if (value === 0) return '0';
+    if (!isFinite(value)) return 'Infinity';
     if (value < 1000) {
         return value.toFixed(2);
     }
@@ -193,21 +368,24 @@ function formatNumber(num) {
         return (value / 1e9).toFixed(2) + 'B';
     }
 
-    return num.toString(true);
+    return num.toString();
 }
 
 /**
  * Update all UI elements
  */
-function updateUI() {
+function updateUI(full = false) {
     updateResourceDisplay();
-    updateGeneratorsList();
-    updateUpgradesList();
-    updateAutomationList();
     updateLayerInfo();
     updatePrestigeDisplay();
-    updateAchievementsDisplay();
-    updateStatistics();
+
+    if (full) {
+        updateGeneratorsList();
+        updateUpgradesList();
+        updateAutomationList();
+        updateAchievementsDisplay();
+        updateStatistics();
+    }
 }
 
 /**
@@ -221,7 +399,7 @@ function updateResourceDisplay() {
     const clickAmountEl = document.getElementById('click-amount');
 
     if (pointsEl) pointsEl.textContent = formatNumber(game.currencies.points);
-    if (ppsEl) ppsEl.textContent = formatNumber(game.currencies.pointsPerSecond) + '/s';
+    if (ppsEl) ppsEl.textContent = ppsEl.textContent = formatNumber(game.currencies.pointsPerSecond) + '/s';
     if (prestigeEl) prestigeEl.textContent = formatNumber(game.currencies.prestigeCurrency);
     if (multiplierEl) multiplierEl.textContent = game.currencies.getMultiplierDisplay();
     if (clickAmountEl) clickAmountEl.textContent = formatNumber(game.currencies.pointsMultiplier);
@@ -265,38 +443,52 @@ function updateGeneratorsList() {
  * Create a generator card element
  */
 function createGeneratorCard(generator) {
-    const card = document.createElement('div');
-    card.className = 'generator-card';
+    try {
+        const card = document.createElement('div');
+        card.className = 'generator-card';
 
-    const cost = generator.getCost();
-    const canAfford = game.currencies.canAfford(cost);
-    const output = generator.getOutputPerSecond(game.currencies);
+        const cost = generator.getCost();
+        const canAfford = game.currencies.canAfford(cost);
+        const output = generator.getOutputPerSecond(game.currencies);
 
-    card.innerHTML = `
-        <h3>${generator.name}</h3>
-        <div class="generator-stat">
-            <span class="label">Owned:</span>
-            <span class="value">${formatNumber(generator.count)}</span>
-        </div>
-        <div class="generator-stat">
-            <span class="label">Output/sec:</span>
-            <span class="value">${formatNumber(output)}</span>
-        </div>
-        <div class="generator-stat">
-            <span class="label">Cost:</span>
-            <span class="value">${formatNumber(cost)}</span>
-        </div>
-        <button class="generator-button ${!canAfford ? 'disabled' : ''}" 
-                ${!canAfford ? 'disabled' : ''}>
-            Buy Generator
-        </button>
-    `;
+        card.innerHTML = `
+            <h3>${generator.name}</h3>
+            <div class="generator-stat">
+                <span class="label">Owned:</span>
+                <span class="value">${formatNumber(generator.count)}</span>
+            </div>
+            <div class="generator-stat">
+                <span class="label">Output/sec:</span>
+                <span class="value">${formatNumber(output)}</span>
+            </div>
+            <div class="generator-stat">
+                <span class="label">Cost:</span>
+                <span class="value">${formatNumber(cost)}</span>
+            </div>
+            <button class="generator-button ${!canAfford ? 'disabled' : ''}" 
+                    ${!canAfford ? 'disabled' : ''}>
+                Buy Generator
+            </button>
+        `;
 
-    card.querySelector('.generator-button').addEventListener('click', () => {
-        generator.buy(game.currencies);
+        const button = card.querySelector('.generator-button');
+
+if (button) {
+    button.addEventListener('click', () => {
+        if (generator.buy(game.currencies)) {
+            needsUIRebuild = true;
+        }
     });
+}
 
-    return card;
+        return card;
+    } catch (e) {
+        console.error('Error creating generator card:', e);
+        const card = document.createElement('div');
+        card.className = 'generator-card';
+        card.innerHTML = `<p>Error loading generator</p>`;
+        return card;
+    }
 }
 
 /**
@@ -321,28 +513,40 @@ function updateUpgradesList() {
  * Create an upgrade card element
  */
 function createUpgradeCard(upgrade) {
-    const card = document.createElement('div');
-    card.className = 'upgrade-card' + (upgrade.purchased ? ' purchased' : '');
+    try {
+        const card = document.createElement('div');
+        card.className = 'upgrade-card' + (upgrade.purchased ? ' purchased' : '');
 
-    const canAfford = !upgrade.purchased && game.currencies.canAfford(upgrade.cost);
+        const canAfford = !upgrade.purchased && game.currencies.canAfford(upgrade.cost);
 
-    card.innerHTML = `
-        <h3>${upgrade.name}</h3>
-        <div class="upgrade-description">${upgrade.description}</div>
-        <div class="upgrade-cost">${upgrade.purchased ? 'PURCHASED' : 'Cost: ' + formatNumber(upgrade.cost)}</div>
-        <button class="upgrade-button ${!canAfford && !upgrade.purchased ? 'disabled' : ''}" 
-                ${upgrade.purchased ? 'disabled' : ''}>
-            ${upgrade.purchased ? '✓ Purchased' : 'Buy'}
-        </button>
-    `;
+        card.innerHTML = `
+            <h3>${upgrade.name}</h3>
+            <div class="upgrade-description">${upgrade.description}</div>
+            <div class="upgrade-cost">${upgrade.purchased ? 'PURCHASED' : 'Cost: ' + formatNumber(upgrade.cost)}</div>
+            <button class="upgrade-button ${!canAfford && !upgrade.purchased ? 'disabled' : ''}" 
+                    ${upgrade.purchased ? 'disabled' : ''}>
+                ${upgrade.purchased ? '✓ Purchased' : 'Buy'}
+            </button>
+        `;
 
-    card.querySelector('.upgrade-button').addEventListener('click', () => {
-        if (!upgrade.purchased && canAfford) {
-            upgrade.purchase(game.currencies);
+const button = card.querySelector('.upgrade-button');
+
+if (button) {
+    button.addEventListener('click', () => {
+        if (upgrade.purchase(game.currencies)) {
+            needsUIRebuild = true;
         }
     });
+}
 
-    return card;
+        return card;
+    } catch (e) {
+        console.error('Error creating upgrade card:', e);
+        const card = document.createElement('div');
+        card.className = 'upgrade-card';
+        card.innerHTML = `<p>Error loading upgrade</p>`;
+        return card;
+    }
 }
 
 /**
@@ -366,32 +570,44 @@ function updateAutomationList() {
  * Create an automation card element
  */
 function createAutomationCard(task) {
-    const card = document.createElement('div');
-    card.className = 'automation-card';
+    try {
+        const card = document.createElement('div');
+        card.className = 'automation-card';
 
-    const upgradeCost = task.getUpgradeCost();
-    const canAfford = game.currencies.canAfford(upgradeCost);
-    const canUpgrade = task.level < task.maxLevel && canAfford;
+        const upgradeCost = task.getUpgradeCost();
+        const canAfford = game.currencies.canAfford(upgradeCost);
+        const canUpgrade = task.level < task.maxLevel && canAfford;
 
-    card.innerHTML = `
-        <h3>${task.name}</h3>
-        <div class="automation-description">${task.description}</div>
-        <div class="automation-cost">Level: ${task.level}/${task.maxLevel}</div>
-        <div class="automation-cost">Rate: ${task.getRate().toFixed(2)}/sec</div>
-        <div class="automation-cost">Next upgrade: ${formatNumber(upgradeCost)}</div>
-        <button class="automation-button ${!canUpgrade ? 'disabled' : ''}" 
-                ${!canUpgrade ? 'disabled' : ''}>
-            ${task.level >= task.maxLevel ? 'MAX' : 'Upgrade'}
-        </button>
-    `;
+        card.innerHTML = `
+            <h3>${task.name}</h3>
+            <div class="automation-description">${task.description}</div>
+            <div class="automation-cost">Level: ${task.level}/${task.maxLevel}</div>
+            <div class="automation-cost">Rate: ${task.getRate().toFixed(2)}/sec</div>
+            <div class="automation-cost">Next upgrade: ${formatNumber(upgradeCost)}</div>
+            <button class="automation-button ${!canUpgrade ? 'disabled' : ''}" 
+                    ${!canUpgrade ? 'disabled' : ''}>
+                ${task.level >= task.maxLevel ? 'MAX' : 'Upgrade'}
+            </button>
+        `;
 
-    card.querySelector('.automation-button').addEventListener('click', () => {
+const button = card.querySelector('.automation-button');
+
+if (button) {
+    button.addEventListener('click', () => {
         if (task.upgrade(game.currencies)) {
-            updateUI();
+            needsUIRebuild = true;
         }
     });
+}
 
-    return card;
+        return card;
+    } catch (e) {
+        console.error('Error creating automation card:', e);
+        const card = document.createElement('div');
+        card.className = 'automation-card';
+        card.innerHTML = `<p>Error loading automation</p>`;
+        return card;
+    }
 }
 
 /**
@@ -463,29 +679,38 @@ function updateLayerCards() {
  * Create a layer card element
  */
 function createLayerCard(layer) {
-    const card = document.createElement('div');
-    card.className = 'layer-card' + (layer.id === game.layers.currentLayer ? ' current' : '');
+    try {
+        const card = document.createElement('div');
+        card.className = 'layer-card' + (layer.id === game.layers.currentLayer ? ' current' : '');
 
-    const requirement = game.layers.getAscensionRequirement(layer.id);
-    const canAscend = game.layers.currentLayer >= layer.id - 1 && game.currencies.points.greaterThanOrEqual(requirement);
+        const requirement = game.layers.getAscensionRequirement(layer.id);
+        const canAscend = game.layers.currentLayer >= layer.id - 1 && game.currencies.points.greaterThanOrEqual(requirement);
 
-    card.innerHTML = `
-        <h3>${layer.name}</h3>
-        <div class="layer-info-text">${layer.description}</div>
-        <div class="layer-cost">Requirement: ${formatNumber(requirement)}</div>
-        <button class="layer-button ${!canAscend ? 'disabled' : ''}" 
-                ${!canAscend || layer.id === game.layers.currentLayer ? 'disabled' : ''}>
-            ${layer.id === game.layers.currentLayer ? 'Current' : 'Ascend'}
-        </button>
-    `;
+        card.innerHTML = `
+            <h3>${layer.name}</h3>
+            <div class="layer-info-text">${layer.description}</div>
+            <div class="layer-cost">Requirement: ${formatNumber(requirement)}</div>
+            <button class="layer-button ${!canAscend ? 'disabled' : ''}" 
+                    ${!canAscend || layer.id === game.layers.currentLayer ? 'disabled' : ''}>
+                ${layer.id === game.layers.currentLayer ? 'Current' : 'Ascend'}
+            </button>
+        `;
 
-    if (layer.id !== game.layers.currentLayer && canAscend) {
-        card.querySelector('.layer-button').addEventListener('click', () => {
-            ascendToLayer(layer.id);
-        });
+        const button = card.querySelector('.layer-button');
+        if (button && layer.id !== game.layers.currentLayer && canAscend) {
+            button.addEventListener('click', () => {
+                ascendToLayer(layer.id);
+            });
+        }
+
+        return card;
+    } catch (e) {
+        console.error('Error creating layer card:', e);
+        const card = document.createElement('div');
+        card.className = 'layer-card';
+        card.innerHTML = `<p>Error loading layer</p>`;
+        return card;
     }
-
-    return card;
 }
 
 /**
@@ -761,7 +986,7 @@ function prestige() {
         game.automation.tasks['auto_click'].unlocked = true;
         game.automation.tasks['offline_power'].unlocked = true;
 
-        updateUI();
+        needsUIRebuild = true;
     }
 }
 
@@ -774,7 +999,7 @@ function ascendToLayer(layerId) {
     if (game.currencies.points.greaterThanOrEqual(requirement)) {
         game.layers.currentLayer = layerId;
         game.currencies.reset(true);
-        updateUI();
+        needsUIRebuild = true;
     }
 }
 
